@@ -1,0 +1,19 @@
+project:
+  type: website
+format:
+  revealjs:
+    theme: white
+
+lang: es-MX
+
+execute:
+  echo: false
+  warning: false
+  freeze: auto  # re-render only when source changes
+  cache: true
+
+#    css: custom.css
+
+
+
+

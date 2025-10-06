@@ -1,0 +1,44 @@
+[
+  {
+    "objectID": "04_record_linkage.html#descripción-de-la-mercancía.",
+    "href": "04_record_linkage.html#descripción-de-la-mercancía.",
+    "title": "RECORD LINKAGE",
+    "section": "Descripción de la mercancía.",
+    "text": "Descripción de la mercancía.\n\nCampo de texto que se utiliza de manera libre de parte de los usuarios para describir la mercancía del contenedor\nDescripción explícita o utilizando un código que se basa en un catálogo internacional"
+  },
+  {
+    "objectID": "04_record_linkage.html#preprocesamiento-de-información",
+    "href": "04_record_linkage.html#preprocesamiento-de-información",
+    "title": "RECORD LINKAGE",
+    "section": "Preprocesamiento de información",
+    "text": "Preprocesamiento de información\n\n\n\nSe encontraron varios idiomas\nSe hizo traducción de palabras en español más repetidas, ej: papel, madera, aluminio, máquina, sales, etc.\nSe quita la repetición de palabras como azzzulejo, por azulejo."
+  },
+  {
+    "objectID": "04_record_linkage.html#catálogo-hs",
+    "href": "04_record_linkage.html#catálogo-hs",
+    "title": "RECORD LINKAGE",
+    "section": "Catálogo HS",
+    "text": "Catálogo HS\n\n\nPaso 1\n\nSe emplea para clasificar productos comerciales\n\nEs utilizado internacionalmente\n21 secciones\n97 capítulos\n\n\nPaso 2\n\nSe hace la búsqueda de los códigos armónicos buscando la palabra code y los siguientes dos dígitos:\n\nej. graphite l hs code 8249965 etc saskia\nSolo el 25% tenía esta clasificación"
+  },
+  {
+    "objectID": "04_record_linkage.html#clasificación-de-consignatarios",
+    "href": "04_record_linkage.html#clasificación-de-consignatarios",
+    "title": "RECORD LINKAGE",
+    "section": "Clasificación de Consignatarios",
+    "text": "Clasificación de Consignatarios\n\n\nCatálogo interno\n\n300k\nConsignatarios únicos: 295k\n\nDespués de limpieza: 171k\n\n¿Cuántas palabras tiene cada consignatario?\n\nMedia: 2.6 \n\n\n\n\n\nBase de datos\n\n2M\nConsignatarios únicos: 60k\n\ndespués de limpieza: 30k\n\n¿Cuántas palabras tiene cada consignatario?\n\nMedia: 2.3"
+  },
+  {
+    "objectID": "04_record_linkage.html#pasos-1",
+    "href": "04_record_linkage.html#pasos-1",
+    "title": "RECORD LINKAGE",
+    "section": "Pasos 1",
+    "text": "Pasos 1\n\n\n1. Preprocesamiento\n\nSe removieron palabras especiales\n\n2. Particionamos con la primera letra del consignatario\n\nSe generan conjuntos de pares (25M)\n\n3. Obtención de similitud\n\nQué tanto se parecen esos pares"
+  },
+  {
+    "objectID": "04_record_linkage.html#pasos-2",
+    "href": "04_record_linkage.html#pasos-2",
+    "title": "RECORD LINKAGE",
+    "section": "Pasos 2",
+    "text": "Pasos 2\n\n\n1. Seleccionamos los pares que mostraron una similitud &gt; 0.5\n\nMenos comparación de pares\n\n2. Aplicación de algoritmo de grafos DFS\n\nIdentifica todos los pares de consignatarios que se conectan\n\n3. Obtenemos diccionario con todos los grafos conectados\n4. Unión de tablas y obtenemos una clasificación de 16,835 consignatarios"
+  }
+]
