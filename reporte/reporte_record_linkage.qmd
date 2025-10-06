@@ -1,0 +1,606 @@
+---
+title: "Reporte de análisis de Record Linkage"
+author: "Elena Villalobos Nolasco"
+date: today
+format:
+  html:
+    toc: true
+    number-sections: false
+    toc-title: "Exploration"
+    toc-depth: 2
+    toc-location: left
+    toc-expand: true
+    toc-floating: true
+    code-tools: true
+    page-layout: full
+    highlight-style: ayu
+    css: styles.css
+execute:
+  echo: true
+  warning: false
+  cache: true
+
+---
+
+```{python}
+#| echo: false
+#| warning: false
+%%capture
+%load_ext sql
+%sql postgresql://
+%config SqlMagic.style = '_DEPRECATED_DEFAULT'  # or any other valid style
+%config SqlMagic.displaylimit = 1000  # Suppress row count messages
+%config SqlMagic.feedback=False
+%config SqlMagic.displaycon=False
+from rapidfuzz import fuzz
+import pandas as pd
+import networkx as nx
+import matplotlib.pyplot as plt
+from src.pipelines.grafo_dfs import grafo_dfs
+```
+
+# Bloqueos implementados
+
+- **Nombre**: Toma en cuenta las primeras dos letras del nombre.
+- **Apellido**: Toma en cuenta la primera letra del nombre y la primera del apellido. 
+
+# Funcionamiento de métricas
+
+## Levenshtein
+
+- Es el número mínimo de operaciones necesarias para transformar `cadena1`en `cadena2`.
+- Como regresa un entero se normaliza para que quede entre 0 y 1.
+
+$$similitud = 1- \frac{leveshtein(cadena1,cadena2)}{máximo\ largo\ de\ las\ dos\ cadenas}$$
+
+
+## Trigramas
+
+- Calcula la intersección de trigramas entre las dos cadenas y se divide entre la unión de trigramas
+
+#### En postgres
+
+```{python}
+%%sql
+select
+show_trgm('GARC800101HDFLNS09') as tril, 
+show_trgm('GARC800101MMMLNS08') as triz
+;
+```
+
+
+## Ejemplos
+
+### CURP
+
+```{python}
+%%sql
+select
+	curp_variacion,
+	similarity('GARC800101HDFLNS09', curp_variacion) trig, 
+	levenshtein_normalizada('GARC800101HDFLNS09', curp_variacion) levs
+from (values
+	('GARC800101HDFLNS09'),
+	('GARC800101HDFLNS08'),
+	('GARC900101HDFLNS08'),
+	('GARC800101HDFLND20'),
+	('GARC800101HDFLUD20'),
+	('TUTO800101HDFLUD20')
+	) as t(curp_variacion);
+```
+
+
+### Nombre 1
+
+```{python}
+%%sql
+select
+    nombre_variacion,
+    similarity('jose ramirez lopez', nombre_variacion) as sim_trgm,
+    levenshtein_normalizada('jose ramirez lopez', nombre_variacion) as sim_lev
+from (values
+    ('jose ramirez lopez'),
+    ('jose ramires lopez'),
+    ('jose ramires lopes'),
+    ('juan ramirez lopes'),
+    ('julio ramirez hernandez'),
+    ('jose gonzalez perez')
+) as t(nombre_variacion);
+```
+
+### Nombre 2
+
+```{python}
+%%sql
+select 
+    nombre_variacion,
+    similarity('ana sofia garcia perez', nombre_variacion) as sim_trgm,
+    levenshtein_normalizada('ana sofia garcia perez', nombre_variacion) as sim_lev
+from (values
+    ('ana sofia garcia perez'),
+    ('ana sofia garcia peres'),
+    ('ana sofia garsia peres'),
+    ('ana karla garcia perez'),
+    ('laura sofia garcia perez'),
+    ('ana fernanda ramirez lopez')
+) as t(nombre_variacion);
+```
+
+
+# Score
+
+$$score = \sum_i w_i \cdot sim_i$$
+
+Pesos para cada variable:
+
+```
+score = 0.15*(first_surname_comp_trg + first_surname_comp_lev)/2
+          + 0.15*(second_surname_comp_trg + second_surname_comp_lev)/2
+          + 0.15*(name_comp_trg + name_comp_lev)/2
+          + 0.30*(full_name_comp_trg + full_name_comp_lev)/2
+          + CASE
+                WHEN birth_compa = 0 THEN 0.15
+                WHEN birth_compa <= 1 THEN 0.05
+                ELSE 0
+            END
+          + 0.02*CAST(gender_compa AS int)
+          + 0.02*CAST(nationality_compa AS int)
+          + 0.01*CAST(schooling_compa AS int)
+          + 0.01*CAST(marital_status_compa AS int)
+          + 0.02*CAST(ethnic_group_compa AS int)
+          + 0.02*CAST(migrant_status_compa AS int)  
+```
+
+## Distribuciones
+
+### Distribución de score para bloqueo de nombre
+
+```{python}
+#| echo: false
+%%sql
+with base as (
+  select
+    decil_bin,
+    sum(cantidad) as freq
+  from record_linkage.distribucion_scores
+  where tipo = 'nombre'
+  group by decil_bin
+),
+meta as (
+  select
+    max(freq) as max_freq,
+    sum(freq) as total_metrica
+  from base
+)
+select
+  case
+    when decil_bin = 10 then '=1'
+    else concat('[', round(decil_bin / 10.0, 1), '–', round((decil_bin + 1) / 10.0, 1), ')')
+  end as range,
+  to_char(freq,  'fm999,999,999') as freq,
+  to_char((freq::numeric / nullif(total_metrica, 0)), '0.0000') as prop,
+  repeat('■', greatest(1, (freq::float / nullif(meta.max_freq, 0) * 25)::int)) as bar
+from base, meta
+order by decil_bin;
+```
+
+
+
+### Distribución de score para bloqueo de apellido
+
+```{python}
+#| echo: false
+%%sql
+with base as (
+  select
+    decil_bin,
+    sum(cantidad) as freq
+  from record_linkage.distribucion_scores
+  where tipo = 'apellido'
+  group by decil_bin
+),
+meta as (
+  select
+    max(freq) as max_freq,
+    sum(freq) as total_metrica
+  from base
+)
+select
+  case
+    when decil_bin = 10 then '=1'
+    else concat('[', round(decil_bin / 10.0, 1), '–', round((decil_bin + 1) / 10.0, 1), ')')
+  end as range,
+  to_char(freq,  'fm999,999,999') as freq,
+  to_char((freq::numeric / nullif(total_metrica, 0)), '0.0000') as prop,
+  repeat('■', greatest(1, (freq::float / nullif(meta.max_freq, 0) * 25)::int)) as bar
+from base, meta
+order by decil_bin;
+```
+
+
+### Distribución de score para curp 
+
+Es el promedio entre trigramas y levenshtein
+
+```{python}
+#| echo: false
+%%sql
+with base as (
+  select
+    decil_bin,
+    sum(cantidad) as freq
+  from record_linkage.distribucion_scores_curp
+  group by decil_bin
+),
+meta as (
+  select
+    max(freq) as max_freq,
+    sum(freq) as total_metrica
+  from base
+)
+select
+  case
+    when decil_bin = 10 then '=1'
+    else concat('[', round(decil_bin / 10.0, 1), '–', round((decil_bin + 1) / 10.0, 1), ')')
+  end as range,
+  to_char(freq,  'fm999,999,999') as freq,
+  to_char((freq::numeric / nullif(total_metrica, 0)), '0.0000') as prop,
+  repeat('■', greatest(1, (freq::float / nullif(meta.max_freq, 0) * 25)::int)) as bar
+from base, meta
+order by decil_bin;
+```
+
+
+### Distribución de score para rfc
+
+Es el promedio entre trigramas y levenshtein
+
+```{python}
+#| echo: false
+%%sql
+with base as (
+  select
+    decil_bin,
+    sum(cantidad) as freq
+  from record_linkage.distribucion_scores_rfc
+  group by decil_bin
+),
+meta as (
+  select
+    max(freq) as max_freq,
+    sum(freq) as total_metrica
+  from base
+)
+select
+  case
+    when decil_bin = 10 then '=1'
+    else concat('[', round(decil_bin / 10.0, 1), '–', round((decil_bin + 1) / 10.0, 1), ')')
+  end as range,
+  to_char(freq,  'fm999,999,999') as freq,
+  to_char((freq::numeric / nullif(total_metrica, 0)), '0.0000') as prop,
+  repeat('■', greatest(1, (freq::float / nullif(meta.max_freq, 0) * 25)::int)) as bar
+from base, meta
+order by decil_bin;
+```
+
+
+### Distribución de información
+
+#### Edad
+
+```{python}
+#| echo: false
+%%sql
+select
+  age, 
+  to_char(count(*),  'fm999,999,999') as cantidad
+from clean.involved
+group by age
+```
+
+
+#### Género
+
+```{python}
+#| echo: false
+%%sql
+select
+  gender, 
+  to_char(count(*),  'fm999,999,999') as cantidad
+from clean.involved
+group by gender
+```
+
+#### Nacionalidad
+
+```{python}
+#| echo: false
+%%sql
+with input as (
+select
+  id_nationality as id_nationality,
+  count(*) as cantidad
+from clean.involved
+group by id_nationality
+order by cantidad desc
+)
+select
+  id_nationality,
+  to_char(cantidad,  'fm999,999,999') as cantidad
+from input
+```
+
+#### Escolaridad
+
+```{python}
+#| echo: false
+%%sql
+with input as (
+select
+  schooling as schooling,
+  count(*) as cantidad
+from clean.involved
+group by schooling
+order by cantidad desc
+)
+select
+  schooling,
+  to_char(cantidad,  'fm999,999,999') as cantidad
+from input
+```
+
+#### Estatus marital
+
+```{python}
+#| echo: false
+%%sql
+with input as (
+select
+  marital_status as marital_status,
+  count(*) as cantidad
+from clean.involved
+group by marital_status
+order by cantidad desc
+)
+select
+  marital_status,
+  to_char(cantidad,  'fm999,999,999') as cantidad
+from input
+```
+
+#### Grupo étnico
+
+```{python}
+#| echo: false
+%%sql
+with input as (
+select
+  ethnic_group as ethnic_group,
+  count(*) as cantidad
+from clean.involved
+group by ethnic_group
+order by cantidad desc
+)
+select
+  ethnic_group,
+  to_char(cantidad,  'fm999,999,999') as cantidad
+from input
+```
+
+#### Estatus migrante
+
+```{python}
+#| echo: false
+%%sql
+with input as (
+select
+  migrant as migrant,
+  count(*) as cantidad
+from clean.involved
+group by migrant
+order by cantidad desc
+)
+select
+  migrant,
+  to_char(cantidad,  'fm999,999,999') as cantidad
+from input
+```
+
+
+## Comportamiento de score
+
+```{python}
+# Nombres de referencia
+referencia = {
+    "first": "joana",
+    "second": "perez",
+    "name": "mendez",
+    "full": "joana perez mendez"
+}
+
+# Similitudes -------------------------------------------------
+def sim_trigram(a, b):
+    return fuzz.token_set_ratio(a, b) / 100 if a and b else 0
+
+def sim_lev(a, b):
+    return fuzz.ratio(a, b) / 100 if a and b else 0
+
+# Fórmula del score -------------------------------------------
+def calcular_score(nombre, birth_compa=1, gender_compa=True,
+                   nationality_compa=True, schooling_compa=False,
+                   marital_status_compa=False, ethnic_group_compa=False,
+                   migrant_status_compa=False):
+    
+    partes = nombre.split()
+    cand = {
+        "first": partes[0] if len(partes) >= 1 else "",
+        "second": partes[1] if len(partes) >= 2 else "",
+        "name": partes[2] if len(partes) >= 3 else "",
+        "full": " ".join(partes)
+    }
+    
+    score = (
+        0.15 * (sim_trigram(cand["first"], referencia["first"]) + sim_lev(cand["first"], referencia["first"])) / 2
+        + 0.15 * (sim_trigram(cand["second"], referencia["second"]) + sim_lev(cand["second"], referencia["second"])) / 2
+        + 0.15 * (sim_trigram(cand["name"], referencia["name"]) + sim_lev(cand["name"], referencia["name"])) / 2
+        + 0.30 * (sim_trigram(cand["full"], referencia["full"]) + sim_lev(cand["full"], referencia["full"])) / 2
+        + (0.15 if birth_compa == 0 else (0.05 if birth_compa <= 1 else 0))
+        + 0.02 * int(gender_compa)
+        + 0.02 * int(nationality_compa)
+        + 0.01 * int(schooling_compa)
+        + 0.01 * int(marital_status_compa)
+        + 0.02 * int(ethnic_group_compa)
+        + 0.02 * int(migrant_status_compa)
+    )
+    return round(score, 3)
+
+# -------------------------------------------------------------
+# Lista de candidatos con comentarios extra
+candidatos = [
+    {"nombre": "joana perez mendez", 
+     "birth_compa": 0, "gender_compa": True, "nationality_compa": True, 
+     "schooling_compa": True, "marital_status_compa": True, 
+     "ethnic_group_compa": True, "migrant_status_compa": True,
+     "comentario": "Caso: igual" },
+
+    {"nombre": "joana perez mendez", 
+     "birth_compa": 7, "gender_compa": False, "nationality_compa": False, 
+     "schooling_compa": False, "marital_status_compa": False, 
+     "ethnic_group_compa": False, "migrant_status_compa": False,
+     "comentario": "Caso: nombre igual todo lo demás diferente" },
+    
+    {"nombre": "juana perez mendez", 
+     "birth_compa": 0, "gender_compa": True, "nationality_compa": True, 
+     "schooling_compa": True, "marital_status_compa": True, 
+     "ethnic_group_compa": True, "migrant_status_compa": True,
+      "comentario": "Caso: typo en nombre" },
+
+    {"nombre": "joana", 
+     "birth_compa": 0, "gender_compa": True, "nationality_compa": True, 
+     "schooling_compa": True, "marital_status_compa": True, 
+     "ethnic_group_compa": True, "migrant_status_compa": True,
+     "comentario": "Caso: solo primer nombre"},
+    
+    {"nombre": "juana perez", 
+     "birth_compa": 0, "gender_compa": True, "nationality_compa": True, 
+     "schooling_compa": True, "marital_status_compa": True, 
+     "ethnic_group_compa": True, "migrant_status_compa": True,
+     "comentario": "Caso nombre + primer apellido"},
+    
+    {"nombre": "juana gomez perez", 
+     "birth_compa": 2, "gender_compa": True, "nationality_compa": False, 
+     "schooling_compa": True, "marital_status_compa": True, 
+     "ethnic_group_compa": False, "migrant_status_compa": True,
+     "comentario": "Caso nombre + dos apellidos"},
+    
+    {"nombre": "juana gomez", 
+     "birth_compa": 1, "gender_compa": False, "nationality_compa": True, 
+     "schooling_compa": False, "marital_status_compa": True, 
+     "ethnic_group_compa": True, "migrant_status_compa": False,
+     "comentario": "Caso nombre + apellido diferente"}
+]
+
+# Evaluar todos y mostrar en tabla
+resultados = []
+for c in candidatos:
+    s = calcular_score(**{k: v for k, v in c.items() if k != "comentario"})
+    resultados.append((c["nombre"], s, c["comentario"]))
+
+df = pd.DataFrame(resultados, columns=["Nombre candidato", "Score", "Comentario"])
+print('Referencia:',referencia.values())
+print(df)
+
+```
+
+
+# Scores cercanos
+
+Para filtrar los scores: 
+
+1. Tomamos solo los scores => 0.7 para no trabajar con toda la base.
+2. Generamos un grafo no dirigido donde si existe `(A → B)` también incluimos  `(B → A)`.
+3. Hacemos un rankeo de los scores, de acuerdo a las correspondencias entre nodos, es decir, ordenamos las conexiones de cada nodo (`n1`) según la fuerza del vínculo (`score`).
+4. Filtramos y solo tomamos el top-k (¿cuántos nodos máximos quieres en tu rankeo?)
+5. Nos quedamos con las aristas mutuas, es decir, después del rankeo nos quedamos con los componentes que se encuentran en ambos sentidos. 
+
+Ejemplo: 
+
+```{python}
+#| echo: false
+# 1. Simulamos la tabla original con id_left, id_right y score
+data = [
+    ("A","B",0.95),
+    ("A","C",0.85),
+    ("A","D",0.90),
+    ("B","C",0.82),
+    ("B","D",0.88),
+    ("C","D",0.80),
+    ("C","E",0.92),
+    ("D","E",0.87),
+]
+df = pd.DataFrame(data, columns=["id_left", "id_right", "score"])
+
+print("1. Tabla original (ejemplo): ")
+print(df)
+
+# 2. Duplicamos aristas para hacerlo no dirigido (edges en SQL con union all)
+edges = pd.concat([
+    df.rename(columns={"id_left": "n1", "id_right": "n2"}),
+    df.rename(columns={"id_left": "n2", "id_right": "n1"})
+], ignore_index=True)
+
+print("\n2. Grafo no dirigido:")
+print(edges)
+
+# 3. Replicamos row_number() over (partition by n1 order by score desc)
+edges["rk"] = edges.groupby("n1")["score"].rank(method="first", ascending=False).astype(int)
+
+ranked = edges.sort_values(["n1", "rk"])
+print("\n3. Aristas con ranking (rk):\n", ranked)
+
+# 4. Filtramos top-k
+k = 2
+topk = ranked[ranked["rk"] <= k]
+print(f"\n4. Top-{k} vecinos por nodo:\n", topk)
+
+# 5. Nos quedamos con las aristas mutuas
+# Generamos un conjunto de pares (n1, n2)
+pairs = set(map(tuple, topk[["n1","n2"]].values))
+
+# Filtramos solo los que existen en ambos sentidos
+mutual_edges = [
+    (a,b,score) for a,b,score in topk[["n1","n2","score"]].values
+    if (b,a) in pairs
+]
+
+mutual_df = pd.DataFrame(mutual_edges, columns=["n1","n2","score"])
+print("\n5. Aristas mutuas (grafo no dirigido filtrado):\n", mutual_df)
+```
+
+
+# Grafos
+
+Tomamos en cuenta el algoritmo de bfs donde se toma simplemente los componentes (relación
+ entre nodos), que están conectados por los scores y los vecinos y se implementa.
+
+Siguiendo el ejemplo: 
+
+
+```{python}
+#| echo: false
+# Función de dfs
+matches_df = grafo_dfs(mutual_df, verbose=True)
+```
+
+
+```{python}
+#| echo: false
+G = nx.Graph()
+G.add_edges_from(mutual_df[['n1', 'n2']].values)
+# Dibujar el grafo
+plt.figure(figsize=(6, 4))
+nx.draw(G, with_labels=True, node_color='lightblue', edge_color='gray', node_size=800, font_size=10)
+plt.title("Grafo simple para DFS")
+plt.show()
+```
+

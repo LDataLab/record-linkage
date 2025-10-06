@@ -1,0 +1,30 @@
+/* Títulos principales */
+h1 {
+  color: #FFB454;  /* Azul claro ayu */
+}
+
+/* Subtítulos */
+h2 {
+  color: #B8CC52; /* Amarillo cálido */
+}
+
+/* Sub-subtítulos */
+h3 {
+  color: #03BB85; /* Verde lima */
+}
+
+h1, h2, h3 {
+  font-weight: bold;
+  margin-top: 1.5em;
+  margin-bottom: 0.5em;
+}
+
+
+/* Estilo para el título del documento */
+.title {
+  font-size: 3.5rem;  /* Ajusta según lo grande que lo quieras */
+  color: #5F9EA0;     /* Opcional: para combinar con ayu */
+  font-weight: bold;
+  text-align: center; /* Opcional: si quieres centrarlo */
+}
+

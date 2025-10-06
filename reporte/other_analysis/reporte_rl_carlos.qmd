@@ -1,0 +1,338 @@
+---
+title: "Reporte de análisis de record linkage"
+author: "Carlos Eduardo Olvera"
+date: today
+format:
+  html:
+    toc: true
+    number-sections: false
+    toc-title: "Exploration"
+    toc-depth: 2
+    toc-location: left
+    toc-expand: true
+    toc-floating: true
+    code-tools: true
+    page-layout: full
+    highlight-style: ayu
+    css: styles.css
+execute:
+  echo: true
+  warning: false
+  cache: true
+---
+
+```{python}
+#| echo: false
+#| warning: false
+%%capture
+%load_ext sql
+%sql postgresql://
+%config SqlMagic.style = '_DEPRECATED_DEFAULT'  # or any other valid style
+%config SqlMagic.displaylimit = 1000  # Suppress row count messages
+%config SqlMagic.feedback=False
+%config SqlMagic.displaycon=False
+```
+
+# Implementación de Score
+
+#### El score toma en cuenta las variables de comparación de texto, la variable de diferencia de edad, así como las comparativas t/f de estado civil, género, escolaridad, etc. El valor máximo es de **1.02**
+
+```{python}
+%%sql
+--#+begin_src sql
+-- score = 0.25*(first_surname_comp_trg + first_surname_comp_lev)/2
+--          + 0.15*(second_surname_comp_trg + second_surname_comp_lev)/2
+--          + 0.20*(name_comp_trg + name_comp_lev)/2
+--         + 0.15*(full_name_comp_trg + full_name_comp_lev)/2
+--          + CASE
+--                WHEN birth_compa = 0 THEN 0.15
+--                WHEN birth_compa <= 1 THEN 0.05
+--               ELSE 0
+--            END
+--          + 0.02*CAST(gender_compa AS int)
+--          + 0.02*CAST(nationality_compa AS int)
+--          + 0.02*CAST(schooling_compa AS int)
+--          + 0.02*CAST(marital_status_compa AS int)
+--          + 0.02*CAST(ethnic_group_compa AS int)
+--          + 0.02*CAST(migrant_status_compa AS int)
+--#+end_src
+```
+
+## Tabla 1 (score_match_perfecto)
+#### Se creó una nueva tabla que implementa el score como una nueva columna únicamente para aquellas comparaciones de la tabla clean.match_perfecto, alrededor de 400k filas. El código de la tabla se almacenó en el archivo docs>record_linkage>t06_score_match_perfecto.sql
+
+```{python}
+%%sql
+SELECT *
+FROM rl_clean.score_match_perfecto
+LIMIT 10;
+```
+
+### Hallazgos
+#### ¿Cómo se comportan los scores con un umbral de 1 (trg / lev)?
+
+```{python}
+%%sql
+SELECT
+    CASE
+        WHEN score IS NULL THEN 'null_values'
+        WHEN score >= 0   AND score < 0.5 THEN '0_05'
+        WHEN score >= 0.5 AND score < 0.6 THEN '05_06'
+        WHEN score >= 0.6 AND score < 0.7 THEN '06_07'
+        WHEN score >= 0.7 AND score < 0.8 THEN '07_08'
+        WHEN score >= 0.8 AND score < 0.9 THEN '08_09'
+        WHEN score >= 0.9 AND score <= 1.02 THEN '09_10'
+    END as score_range,
+    COUNT(*) as count,
+    ROUND(COUNT(*)::numeric * 100 / SUM(COUNT(*)) OVER(), 2) as prop
+FROM rl_clean.score_match_perfecto
+GROUP BY score_range
+ORDER BY score_range;
+```
+
+```{python}
+%%sql
+-- Valores NULL, aparecen por falta de "second_surname" en comparación inicial
+SELECT *
+FROM rl_clean.score_match_perfecto
+WHERE score IS NULL;
+```
+
+## Tabla 2 (score_nombre_resultados_ma)
+#### Se calculó el mismo score con la tabla de nombre.resultados_ma (700M filas).
+
+### Sin filtro de UMBRAL (trg / lev)
+```{python}
+%%sql
+SELECT
+    CASE
+        WHEN score IS NULL THEN 'null_values'
+        WHEN score >= 0   AND score < 0.5 THEN '0_05'
+        WHEN score >= 0.5 AND score < 0.6 THEN '05_06'
+        WHEN score >= 0.6 AND score < 0.7 THEN '06_07'
+        WHEN score >= 0.7 AND score < 0.8 THEN '07_08'
+        WHEN score >= 0.8 AND score < 0.9 THEN '08_09'
+        WHEN score >= 0.9 AND score <= 1.03 THEN '09_10'
+    END as score_range,
+    COUNT(*) as count,
+    ROUND(COUNT(*)::numeric * 100 / SUM(COUNT(*)) OVER(), 2) as prop
+FROM rl_clean.score_nombre_resultados_ma
+GROUP BY score_range
+ORDER BY score_range;
+```
+
+### UMBRAL 05_06 (trg / lev)
+```{python}
+%%sql
+SELECT
+    CASE
+        WHEN score IS NULL THEN 'null_values'
+        WHEN score >= 0   AND score < 0.5 THEN '0_05'
+        WHEN score >= 0.5 AND score < 0.6 THEN '05_06'
+        WHEN score >= 0.6 AND score < 0.7 THEN '06_07'
+        WHEN score >= 0.7 AND score < 0.8 THEN '07_08'
+        WHEN score >= 0.8 AND score < 0.9 THEN '08_09'
+        WHEN score >= 0.9 AND score <= 1.03 THEN '09_10'
+    END as score_range,
+    COUNT(*) as count,
+    ROUND(COUNT(*)::numeric * 100 / SUM(COUNT(*)) OVER(), 2) as prop
+FROM rl_clean.score_nombre_resultados_ma
+WHERE full_name_comp_lev >= 0.5 AND full_name_comp_lev < 0.6
+    AND full_name_comp_trg >= 0.5 AND full_name_comp_trg < 0.6
+GROUP BY score_range
+ORDER BY score_range;
+```
+
+### UMBRAL 06_07 (trg / lev)
+```{python}
+%%sql
+SELECT
+    CASE
+        WHEN score IS NULL THEN 'null_values'
+        WHEN score >= 0   AND score < 0.5 THEN '0_05'
+        WHEN score >= 0.5 AND score < 0.6 THEN '05_06'
+        WHEN score >= 0.6 AND score < 0.7 THEN '06_07'
+        WHEN score >= 0.7 AND score < 0.8 THEN '07_08'
+        WHEN score >= 0.8 AND score < 0.9 THEN '08_09'
+        WHEN score >= 0.9 AND score <= 1.03 THEN '09_10'
+    END as score_range,
+    COUNT(*) as count,
+    ROUND(COUNT(*)::numeric * 100 / SUM(COUNT(*)) OVER(), 2) as prop
+FROM rl_clean.score_nombre_resultados_ma
+WHERE full_name_comp_lev >= 0.6 AND full_name_comp_lev < 0.7
+    AND full_name_comp_trg >= 0.6 AND full_name_comp_trg < 0.7
+GROUP BY score_range
+ORDER BY score_range;
+```
+
+### UMBRAL 07_08 (trg / lev)
+```{python}
+%%sql
+SELECT
+    CASE
+        WHEN score IS NULL THEN 'null_values'
+        WHEN score >= 0   AND score < 0.5 THEN '0_05'
+        WHEN score >= 0.5 AND score < 0.6 THEN '05_06'
+        WHEN score >= 0.6 AND score < 0.7 THEN '06_07'
+        WHEN score >= 0.7 AND score < 0.8 THEN '07_08'
+        WHEN score >= 0.8 AND score < 0.9 THEN '08_09'
+        WHEN score >= 0.9 AND score <= 1.03 THEN '09_10'
+    END as score_range,
+    COUNT(*) as count,
+    ROUND(COUNT(*)::numeric * 100 / SUM(COUNT(*)) OVER(), 2) as prop
+FROM rl_clean.score_nombre_resultados_ma
+WHERE full_name_comp_lev >= 0.7 AND full_name_comp_lev < 0.8
+    AND full_name_comp_trg >= 0.7 AND full_name_comp_trg < 0.8
+GROUP BY score_range
+ORDER BY score_range;
+```
+
+### UMBRAL 08_09 (trg / lev)
+```{python}
+%%sql
+SELECT
+    CASE
+        WHEN score IS NULL THEN 'null_values'
+        WHEN score >= 0   AND score < 0.5 THEN '0_05'
+        WHEN score >= 0.5 AND score < 0.6 THEN '05_06'
+        WHEN score >= 0.6 AND score < 0.7 THEN '06_07'
+        WHEN score >= 0.7 AND score < 0.8 THEN '07_08'
+        WHEN score >= 0.8 AND score < 0.9 THEN '08_09'
+        WHEN score >= 0.9 AND score <= 1.03 THEN '09_10'
+    END as score_range,
+    COUNT(*) as count,
+    ROUND(COUNT(*)::numeric * 100 / SUM(COUNT(*)) OVER(), 2) as prop
+FROM rl_clean.score_nombre_resultados_ma
+WHERE full_name_comp_lev >= 0.8 AND full_name_comp_lev < 0.9
+    AND full_name_comp_trg >= 0.8 AND full_name_comp_trg < 0.9
+GROUP BY score_range
+ORDER BY score_range;
+```
+
+### 09_10 (trg / lev)
+```{python}
+%%sql
+SELECT
+    CASE
+        WHEN score IS NULL THEN 'null_values'
+        WHEN score >= 0   AND score < 0.5 THEN '0_05'
+        WHEN score >= 0.5 AND score < 0.6 THEN '05_06'
+        WHEN score >= 0.6 AND score < 0.7 THEN '06_07'
+        WHEN score >= 0.7 AND score < 0.8 THEN '07_08'
+        WHEN score >= 0.8 AND score < 0.9 THEN '08_09'
+        WHEN score >= 0.9 AND score <= 1.03 THEN '09_10'
+    END as score_range,
+    COUNT(*) as count,
+    ROUND(COUNT(*)::numeric * 100 / SUM(COUNT(*)) OVER(), 2) as prop
+FROM rl_clean.score_nombre_resultados_ma
+WHERE full_name_comp_lev >= 0.9 AND full_name_comp_lev <= 1
+    AND full_name_comp_trg >= 0.9 AND full_name_comp_trg <= 1
+GROUP BY score_range
+ORDER BY score_range;
+```
+
+# Propuesta de validación de nombres
+
+#### La base de datos cuenta con información adicional a la considerada en el score. Como forma de validación adicional se tomaron en cuenta las tablas clean.address_place_locality y clean.record, las cuales dan información sobre la localidad en la que reside la persona denunciante y el texto de la denuncia en sí.
+
+```{python}
+%%sql
+WITH involved_localities_agg AS (
+    SELECT 
+        ir.id_involved,
+        ARRAY_AGG(DISTINCT apl.locality_id) as locality_ids,
+        COUNT(DISTINCT apl.locality_id) as locality_count
+    FROM clean.involved_record ir
+    JOIN clean.address_place ap ON ir.record_id = ap.record_id
+    JOIN clean.address_place_locality apl ON ap.id_address_place = apl.id_address_place
+    GROUP BY ir.id_involved
+)
+SELECT 
+    smp.id_score_match_perfecto,
+    smp.esquema,
+    smp.tabla,
+    smp.id_left,
+    smp.id_right,
+    smp.score,
+    CASE 
+        WHEN left_loc.locality_ids && right_loc.locality_ids THEN 't'
+        ELSE 'f'
+    END as locality_match,
+    records_left.story as story_left,
+    records_right.story as story_right
+FROM rl_clean.score_match_perfecto smp
+LEFT JOIN involved_localities_agg left_loc ON smp.id_left = left_loc.id_involved
+LEFT JOIN involved_localities_agg right_loc ON smp.id_right = right_loc.id_involved
+-- Join to get story for id_left
+LEFT JOIN clean.involved_record ir_left ON smp.id_left = ir_left.id_involved
+LEFT JOIN clean.record records_left ON ir_left.record_id = records_left.record_id
+-- Join to get story for id_right  
+LEFT JOIN clean.involved_record ir_right ON smp.id_right = ir_right.id_involved
+LEFT JOIN clean.record records_right ON ir_right.record_id = records_right.record_id
+LIMIT 5;
+```
+
+#### A manera de validación manual, se leyeron algunas de las denuncias de acuerdo a diferentes umbrales de score. De ser de utilidad, este método podría usarse para validar los cruces de nombres de forma más precisa, tanto con el score actual como con otro que se use después.
+
+#### A la izquierda se muestran los involved_id y se contesta la pregunta "¿Las denuncias escritas son claramente de la misma persona?". Este método tiene sus puntos en contra ya que sucede que las denuncias tienen varios años de diferencia, y aún si son dos denuncias de temas distintos puede ser que la misma persona las haya hecho.
+
+```{python}
+%%sql
+----------------------------------- SCORE 1.02 -----------------------------------
+-- 47201 / 44282 -> SI -> Robo de tarjetas en estacionamiento
+-- 123224 / 98871 -> SI -> Ocupación de casa-habitación
+-- 135655 / 14621 -> NO -> Choque en carretera / Denuncia por violencia psicológica -> 5 años de diferencia
+
+----------------------------------- SCORE 0.98 -----------------------------------
+-- 143811 / 87014 -> NO -> Situación violencia intrafamiliar
+-- 247583 / 188345 / 205239 / 230668 -> NO -> Primero, agresiones físicas en razón de género. Restantes, disputa por hijo
+-- 202903 / 16263 -> NO -> Robo de bienes / Robo de vehículo -> 8 años de diferencia
+
+----------------------------------- SCORE 0.94 -----------------------------------
+-- 253514 / 252241 -> SI -> Pago pesión alimenticia y autolesiones
+
+----------------------------------- SCORE 0.90 -----------------------------------
+-- 190543 / 81060 -> SI -> Disputa por hijos y pago de pensión alimenticia
+-- 76545 / 139073 -> NO -> Motocicleta abandonada / Choque en carretera -> 2 años de diferencia
+-- 235041 / 28289 -> NO -> Expulsión de universidad / Denuncia por abuso sexual -> 8 años de diferencia 
+
+----------------------------------- SCORE 0.85 -----------------------------------
+-- 183981 / 97233 -> NO -> Reporte balazos en calle / Reporte heridos de bala -> 3 años de diferencia
+-- 54296 / 8838 -> NO -> Reporte robo de cajero / Reporte destrucción de vía pública -> 2 años de diferencia
+-- 248760 / 8794 -> NO -> Agresiones en relación a pago de pensión alimenticia / Denuncia robo en obra -> 10 años de diferencia
+```
+
+# Propuesta modificación de score
+
+#### La primera versión de score no toma en consideración la posibilidad de valores NULL en segundo apellido, por lo que el score no se calcula correctamente, se hizo una segunda versión del score haciendo esta modificación usando nombre.resultados_lu como ejemplo. El archivo de creación de esta tabla puede encontrarse en docs>record_linkage>t06_score_v2_nombre_resultados_lu.sql
+
+* Se agrega condición para tratar valores NULL, en caso de que exista, se da todo el peso a la variable del primer apellido.
+* Se da el mismo peso a ambas variables de apellidos
+* Se da menos peso a variables que cambian con el tiempo ya que puede perjudicar el match de personas que hicieron denuncias con años de diferencia (escolaridad y e. marital).
+* Se balancean los pesos para que el score sea de máximo 1, y no 1.02
+
+```{python}
+%%sql
+-- Se muestran resultados de primer score (arriba) y segundo score (abajo)
+WITH combined_scores AS (
+    SELECT 'table1' as source, score FROM rl_clean.score_nombre_resultados_lu
+    UNION ALL
+    SELECT 'table2' as source, score FROM rl_clean.score_v2_nombre_resultados_lu
+)
+SELECT
+    source,
+    CASE
+        WHEN score IS NULL THEN 'null_values'
+        WHEN score >= 0   AND score < 0.5 THEN '0_05'
+        WHEN score >= 0.5 AND score < 0.6 THEN '05_06'
+        WHEN score >= 0.6 AND score < 0.7 THEN '06_07'
+        WHEN score >= 0.7 AND score < 0.8 THEN '07_08'
+        WHEN score >= 0.8 AND score < 0.9 THEN '08_09'
+        WHEN score >= 0.9 AND score <= 1.03 THEN '09_10'
+    END as score_range,
+    COUNT(*) as count,
+    ROUND(COUNT(*)::numeric * 100 / SUM(COUNT(*)) OVER(PARTITION BY source), 2) as prop
+FROM combined_scores
+GROUP BY source, score_range
+ORDER BY source, score_range;
+```
