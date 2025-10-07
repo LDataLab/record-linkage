@@ -3,6 +3,9 @@ project:
 format:
   revealjs:
     theme: white
+    highlight-style: ayu       # esquema de color del código
+    code-block-border-left: "#ecbb9a"   # línea de color pastel a la izquierda
+    code-overflow: wrap        # ajusta líneas largas
 
 lang: es-MX
 
@@ -13,7 +16,5 @@ execute:
   cache: true
 
 #    css: custom.css
-
-
 
 

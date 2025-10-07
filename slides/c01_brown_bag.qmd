@@ -1,0 +1,247 @@
+---
+title: Record Linkage
+subtitle: "Brown Bag Lunch Meeting (sin lunch)"
+format: clean-revealjs
+html-math-method:
+  method: mathjax
+  url: "https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"
+author:
+  - name: Elena Villalobos Nolasco
+    orcid: 0000-0000-0000-0000
+    email: Centro de Ciencia de Datos e IA
+    affiliations: EGobiernoyTP, Tecnológico de Monterrey
+date: today
+execute:
+  freeze: auto
+---
+
+
+```{python, echo=FALSE, results="hide", warning=FALSE, message=FALSE}
+#| echo: false
+#| warning: false
+%%capture
+%load_ext sql
+%sql postgresql://
+%config SqlMagic.style = '_DEPRECATED_DEFAULT'  # or any other valid style
+%config SqlMagic.displaylimit = 1000  # Suppress row count messages
+%config SqlMagic.feedback=False
+%config SqlMagic.displaycon=False
+from rapidfuzz import fuzz
+import pandas as pd
+import networkx as nx
+import matplotlib.pyplot as plt
+from src.pipelines.grafo_dfs import grafo_dfs
+```
+
+
+## ¿Qué nos ayuda a resolver Record Linkage?
+
+- Combinar diferentes fuentes de información sobre un individuo, clientes, empresas.
+- Determinar si dos entidades de dos diferentes fuentes de información son las mismas. 
+- ¿El individuo que aparece repetido dos o más veces es la misma entidad?
+
+---
+
+## Disclamer
+
+- El tener datos individuales es algo que deben de ser responsables éticamente y de las implementaciones
+de seguridad
+- Tener aggrements o cosas legales que los respalden y tener los suficientes controles de seguridad
+ 
+
+---
+
+## Entender el contexto de los datos
+
+# Implementación {background-color="#e3f7f1"} 
+
+## 1. Bloqueo
+
+- **Nombre**: Toma en cuenta las primeras dos letras del nombre.
+- **Apellido**: Toma en cuenta la primera letra del nombre y la primera del apellido. 
+- Tomar en cuenta solo la primera letra de la palabra
+
+---
+
+## 2. Funciones de comparación
+
+- ¿Qué queremos comparar?
+- ¿Qué otra información tenemos para comparar?
+	- Edad, género, etnicidad
+	- Saber la distribución de las otras características a comparar
+- ¿Qué se debe de hacer con los nulos?
+
+---
+
+## 2. Funciones de comparación
+### Levenshtein
+
+- Es el número mínimo de operaciones necesarias para transformar `cadena1`en `cadena2`.
+- Como regresa un entero se normaliza para que quede entre 0 y 1.
+
+$$similitud = 1- \frac{leveshtein(cadena1,cadena2)}{máximo\ largo\ de\ las\ dos\ cadenas}$$
+
+---
+
+## 2. Funciones de comparación
+### Trigramas
+
+- Calcula la intersección de trigramas entre las dos cadenas y se divide entre la unión de trigramas
+
+#### Trigramas
+
+```{python}
+#| echo: true
+%%sql
+select
+show_trgm('GARC800101HDFLNS09') as tril, 
+show_trgm('GARC800101MMMLNS08') as triz
+;
+```
+
+---
+
+## 2. Funciones de comparación
+
+### Ejemplos: CURP
+
+```{python}
+%%sql
+select
+	curp_variacion,
+	similarity('GARC800101HDFLNS09', curp_variacion) trig, 
+	levenshtein_normalizada('GARC800101HDFLNS09', curp_variacion) levs
+from (values
+	('GARC800101HDFLNS09'),
+	('GARC800101HDFLNS08'),
+	('GARC900101HDFLNS08'),
+	('GARC800101HDFLND20'),
+	('GARC800101HDFLUD20'),
+	('TUTO800101HDFLUD20')
+	) as t(curp_variacion);
+```
+
+---
+
+
+## 2. Funciones de comparación
+### Ejemplo: Nombre 
+
+```{python}
+%%sql
+select 
+    nombre_variacion,
+    similarity('ana sofia garcia perez', nombre_variacion) as sim_trgm,
+    levenshtein_normalizada('ana sofia garcia perez', nombre_variacion) as sim_lev
+from (values
+    ('ana sofia garcia perez'),
+    ('ana sofia garcia peres'),
+    ('ana sofia garsia peres'),
+    ('ana karla garcia perez'),
+    ('laura sofia garcia perez'),
+    ('ana fernanda ramirez lopez')
+) as t(nombre_variacion);
+```
+
+
+
+
+---
+
+## 3. Score
+### Creación
+
+$$score = \sum_i w_i \cdot sim_i$$
+
+Pesos para cada variable:
+
+```
+score = 0.15*(first_surname_comp_trg + first_surname_comp_lev)/2
+          + 0.15*(second_surname_comp_trg + second_surname_comp_lev)/2
+          + 0.15*(name_comp_trg + name_comp_lev)/2
+          + 0.30*(full_name_comp_trg + full_name_comp_lev)/2
+          + CASE
+                WHEN birth_compa = 0 THEN 0.15
+                WHEN birth_compa <= 1 THEN 0.05
+                ELSE 0
+            END
+          + 0.02*CAST(gender_compa AS int)
+          + 0.02*CAST(nationality_compa AS int)
+          + 0.01*CAST(schooling_compa AS int)
+          + 0.01*CAST(marital_status_compa AS int)
+          + 0.02*CAST(ethnic_group_compa AS int)
+          + 0.02*CAST(migrant_status_compa AS int)  
+```
+
+---
+
+
+## 3. Score
+### Distribución 
+
+```{python}
+#| echo: false
+%%sql
+with base as (
+  select
+    decil_bin,
+    sum(cantidad) as freq
+  from record_linkage.distribucion_scores
+  where tipo = 'nombre'
+  group by decil_bin
+),
+meta as (
+  select
+    max(freq) as max_freq,
+    sum(freq) as total_metrica
+  from base
+)
+select
+  case
+    when decil_bin = 10 then '=1'
+    else concat('[', round(decil_bin / 10.0, 1), '–', round((decil_bin + 1) / 10.0, 1), ')')
+  end as range,
+  to_char(freq,  'fm999,999,999') as freq,
+  to_char((freq::numeric / nullif(total_metrica, 0)), '0.0000') as prop,
+  repeat('■', greatest(1, (freq::float / nullif(meta.max_freq, 0) * 25)::int)) as bar
+from base, meta
+order by decil_bin;
+```
+
+
+
+---
+
+## 4. Top Scores
+
+---
+
+## 5. Grafos
+
+
+
+---
+
+## 6. Resultados
+
+--- 
+
+## 7. Validación
+
+
+ 
+
+```{python}
+%%sql
+select
+show_trgm('GARC800101HDFLNS09') as tril, 
+show_trgm('GARC800101MMMLNS08') as triz
+;
+```
+
+
+
+--
+
+
+
