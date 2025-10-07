@@ -5,6 +5,7 @@ format: clean-revealjs
 html-math-method:
   method: mathjax
   url: "https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"
+
 author:
   - name: Elena Villalobos Nolasco
     orcid: 0000-0000-0000-0000
@@ -39,21 +40,48 @@ from src.pipelines.grafo_dfs import grafo_dfs
 - Combinar diferentes fuentes de información sobre un individuo, clientes, empresas.
 - Determinar si dos entidades de dos diferentes fuentes de información son las mismas. 
 - ¿El individuo que aparece repetido dos o más veces es la misma entidad?
+- Entender el contexto de los datos
 
----
-
-## Disclamer
-
+::: {.callout-warning}
 - El tener datos individuales es algo que deben de ser responsables éticamente y de las implementaciones
 de seguridad
 - Tener aggrements o cosas legales que los respalden y tener los suficientes controles de seguridad
- 
+:::
 
----
 
-## Entender el contexto de los datos
 
-# Implementación {background-color="#e3f7f1"} 
+# Implementación {background-color="#fdede8"} 
+
+## Pasos 
+
+```{mermaid}
+flowchart LR
+    %% --- Configuración visual general ---
+    classDef default fill:#ffffff,stroke:#333,stroke-width:1px,color:#333,rx:6,ry:6,font-size:14px;
+    linkStyle default stroke-width:1.5px,stroke:#999;
+
+    %% Nodos principales
+    Z("📁 \n Z")
+    W["📁 W"]
+    B["🧩 Bloqueo"]
+    S["🔍 Similaridad"]
+    SC["📊 Score"]
+    F["🎚️ Filtro (score)"]
+    G["✅ Decisión de match"]
+    V["🧾 Validar (registros true/false)"]
+
+    %% Conexiones
+    Z --> B
+    W --> B
+    B --> S
+    S --> SC
+    SC --> F
+    F --> 
+    G --> V
+```
+
+
+
 
 ## 1. Bloqueo
 

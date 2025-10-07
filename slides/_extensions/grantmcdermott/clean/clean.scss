@@ -346,3 +346,32 @@ $selection-bg: #26351c !default;
 .reveal .columns6040 div.column:not(:first-child) {
   width: 40%;
 }      
+
+/* --- COLORES AYU PARA REVEALJS --- */
+
+.reveal pre code {
+  background-color: #fafafa !important;
+  color: #5c6773 !important;
+}
+/* keywords (def, class, etc.) */
+.reveal code span.kw { color: #f29718 !important; }
+/* functions */
+.reveal code span.fu { color: #36a3d9 !important; }
+/* strings */
+.reveal code span.st { color: #86b300 !important; }
+/* numbers */
+.reveal code span.dv { color: #f07178 !important; }
+/* comments */
+.reveal code span.co { color: #a0a1a7 !important; font-style: italic; }
+/* operators */
+.reveal code span.op { color: #e6b450 !important; }
+
+/* inline code */
+.reveal code:not(pre code) {
+  background-color: #f4f4f4;
+  color: #444;
+  border-radius: 3px;
+  padding: 0.1em 0.3em;
+  font-family: "Roboto Mono", monospace;
+}
+
