@@ -214,8 +214,7 @@ with base as (
   select
     decil_bin,
     sum(cantidad) as freq
-  from record_linkage.distribucion_scores
-  where tipo = 'nombre'
+  from record_linkage.distribucion_scores_curp
   group by decil_bin
 ),
 meta as (

@@ -1,10 +1,10 @@
-et src_table record_linkage.scores_07
-\set k 10
-\set tau 0.80
+\set src_table tmp.pares_curps
+\set k 3
+\set tau 0.95
 
-drop table if exists record_linkage.scores_cercanos;
+drop table if exists tmp.scores_cercanos;
 
-create table record_linkage.scores_cercanos as
+create table tmp.scores_cercanos as
 with edges as (
 	select 
 		id_left  as n1, 
@@ -12,7 +12,6 @@ with edges as (
 		score
   	from :src_table
   	where score >= :tau
-	and tipo = 'apellido'
 	union all
   	select 
 		id_right as n1, 
@@ -20,7 +19,6 @@ with edges as (
 	score
 	from :src_table
   	where score >= :tau
-	and tipo = 'apellido'
 ),
 ranked as (
 	select

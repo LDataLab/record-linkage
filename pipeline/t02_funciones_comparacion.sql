@@ -1,3 +1,5 @@
+set role aprendizaje_rw;
+
 -- Función de limpieza de texto
 DROP FUNCTION IF EXISTS clean_text_record_linkage(text);
 CREATE FUNCTION clean_text_record_linkage(cadena text) RETURNS text AS $$
