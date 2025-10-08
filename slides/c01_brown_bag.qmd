@@ -31,7 +31,7 @@ from rapidfuzz import fuzz
 import pandas as pd
 import networkx as nx
 import matplotlib.pyplot as plt
-from src.pipelines.grafo_dfs import grafo_dfs
+from src.pipelines.grafo_bfs import grafo_bfs
 ```
 
 
@@ -54,36 +54,10 @@ de seguridad
 
 ## Pasos 
 
-```{mermaid}
-flowchart LR
-    %% --- Configuración visual general ---
-    classDef default fill:#ffffff,stroke:#333,stroke-width:1px,color:#333,rx:6,ry:6,font-size:14px;
-    linkStyle default stroke-width:1.5px,stroke:#999;
+![](imgs/esquema.png){width="600px"}
 
-    %% Nodos principales
-    Z("📁 \n Z")
-    W["📁 W"]
-    B["🧩 Bloqueo"]
-    S["🔍 Similaridad"]
-    SC["📊 Score"]
-    F["🎚️ Filtro (score)"]
-    G["✅ Decisión de match"]
-    V["🧾 Validar (registros true/false)"]
-
-    %% Conexiones
-    Z --> B
-    W --> B
-    B --> S
-    S --> SC
-    SC --> F
-    F --> 
-    G --> V
-```
-
-
-
-
-## 1. Bloqueo
+## Bloqueo
+### Tipos
 
 - **Nombre**: Toma en cuenta las primeras dos letras del nombre.
 - **Apellido**: Toma en cuenta la primera letra del nombre y la primera del apellido. 
@@ -91,7 +65,7 @@ flowchart LR
 
 ---
 
-## 2. Funciones de comparación
+## Similitud
 
 - ¿Qué queremos comparar?
 - ¿Qué otra información tenemos para comparar?
@@ -101,48 +75,46 @@ flowchart LR
 
 ---
 
-## 2. Funciones de comparación
+## Similitud
 ### Levenshtein
 
-- Es el número mínimo de operaciones necesarias para transformar `cadena1`en `cadena2`.
+- Es el número mínimo de operaciones necesarias para transformar `cadena1` en `cadena2`.
 - Como regresa un entero se normaliza para que quede entre 0 y 1.
 
 $$similitud = 1- \frac{leveshtein(cadena1,cadena2)}{máximo\ largo\ de\ las\ dos\ cadenas}$$
 
 ---
 
-## 2. Funciones de comparación
+## Similitud
 ### Trigramas
 
 - Calcula la intersección de trigramas entre las dos cadenas y se divide entre la unión de trigramas
-
-#### Trigramas
-
+- Ejemplo:
+ 
 ```{python}
 #| echo: true
 %%sql
-select
-show_trgm('GARC800101HDFLNS09') as tril, 
-show_trgm('GARC800101MMMLNS08') as triz
-;
+select show_trgm('GARC800101HDFLNS09') as trigramas;
 ```
 
 ---
 
-## 2. Funciones de comparación
+## Similitud
+### Ejemplos de métricas con CURP
 
-### Ejemplos: CURP
+
+- `GARC800101HDFLNS09`
 
 ```{python}
 %%sql
 select
-	curp_variacion,
-	similarity('GARC800101HDFLNS09', curp_variacion) trig, 
-	levenshtein_normalizada('GARC800101HDFLNS09', curp_variacion) levs
+	curp_variacion as variaciones,
+	round(similarity('GARC800101HDFLNS09', curp_variacion)::numeric,3) trigramas, 
+	round(levenshtein_normalizada('GARC800101HDFLNS09', curp_variacion)::numeric,3) levenstein
 from (values
 	('GARC800101HDFLNS09'),
 	('GARC800101HDFLNS08'),
-	('GARC900101HDFLNS08'),
+	('GARC900101HDFLNS09'),
 	('GARC800101HDFLND20'),
 	('GARC800101HDFLUD20'),
 	('TUTO800101HDFLUD20')
@@ -152,15 +124,17 @@ from (values
 ---
 
 
-## 2. Funciones de comparación
+## Similitud
 ### Ejemplo: Nombre 
+
+- `ana sofia garcia perez`
 
 ```{python}
 %%sql
 select 
-    nombre_variacion,
-    similarity('ana sofia garcia perez', nombre_variacion) as sim_trgm,
-    levenshtein_normalizada('ana sofia garcia perez', nombre_variacion) as sim_lev
+    nombre_variacion as variaciones,
+   round(similarity('ana sofia garcia perez', nombre_variacion)::numeric,3) as trigramas,
+   round(levenshtein_normalizada('ana sofia garcia perez', nombre_variacion)::numeric,3) as levenstein
 from (values
     ('ana sofia garcia perez'),
     ('ana sofia garcia peres'),
@@ -171,40 +145,66 @@ from (values
 ) as t(nombre_variacion);
 ```
 
-
-
-
 ---
 
-## 3. Score
+## Score
 ### Creación
 
-$$score = \sum_i w_i \cdot sim_i$$
+- Sumar las métricas de similitud ($m$) y *asignarles* un peso ($w$)
 
-Pesos para cada variable:
+$$score = \sum_i w_i \cdot m_i$$
 
-```
-score = 0.15*(first_surname_comp_trg + first_surname_comp_lev)/2
-          + 0.15*(second_surname_comp_trg + second_surname_comp_lev)/2
-          + 0.15*(name_comp_trg + name_comp_lev)/2
-          + 0.30*(full_name_comp_trg + full_name_comp_lev)/2
-          + CASE
-                WHEN birth_compa = 0 THEN 0.15
-                WHEN birth_compa <= 1 THEN 0.05
-                ELSE 0
-            END
-          + 0.02*CAST(gender_compa AS int)
-          + 0.02*CAST(nationality_compa AS int)
-          + 0.01*CAST(schooling_compa AS int)
-          + 0.01*CAST(marital_status_compa AS int)
-          + 0.02*CAST(ethnic_group_compa AS int)
-          + 0.02*CAST(migrant_status_compa AS int)  
-```
+:::: {.columns}
+
+::: {.column style="width:30%; font-size: 0.6em;"}
+
+#### Similitudes textuales (0.75)
+
+- 0.15 — Primer apellido  
+- 0.15 — Segundo apellido  
+- 0.15 — Nombre  
+- 0.30 — Nombre completo  
+
+*(Promedio entre trigram y Levenshtein)*
+:::
+
+::: {.column style="width:30%; font-size: 0.6em;"}
+
+
+#### Fecha de nacimiento (hasta 0.15)
+
+- 0.15 si coincide exactamente  
+- 0.05 si hay ±1 día de diferencia  
+- 0.00 si la diferencia > 1 día  
+
+
+:::
+
+
+::: {.column style="width:30%; font-size: 0.6em;"}
+
+
+
+####  Atributos adicionales (0.10)
+
+- 0.02 — Género
+- 0.02 - Nacionalidad  
+- 0.01 — Escolaridad
+- 0.01 - Estado civil  
+- 0.02 — Grupo étnico
+- 0.02 - Condición migrante
+
+
+**Total = 1**
+
+:::
+
+::::
 
 ---
 
 
-## 3. Score
+## Score
 ### Distribución 
 
 ```{python}
@@ -236,40 +236,408 @@ from base, meta
 order by decil_bin;
 ```
 
+## Scores
+### Comportamiento
 
-
----
-
-## 4. Top Scores
-
----
-
-## 5. Grafos
-
-
-
----
-
-## 6. Resultados
-
---- 
-
-## 7. Validación
-
-
- 
 
 ```{python}
-%%sql
-select
-show_trgm('GARC800101HDFLNS09') as tril, 
-show_trgm('GARC800101MMMLNS08') as triz
-;
+#| echo: false
+# Nombres de referencia
+referencia = {
+    "first": "joana",
+    "second": "perez",
+    "name": "mendez",
+    "full": "joana perez mendez"
+}
+
+# Similitudes -------------------------------------------------
+def sim_trigram(a, b):
+    return fuzz.token_set_ratio(a, b) / 100 if a and b else 0
+
+def sim_lev(a, b):
+    return fuzz.ratio(a, b) / 100 if a and b else 0
+
+# Fórmula del score -------------------------------------------
+def calcular_score(nombre, birth_compa=1, gender_compa=True,
+                   nationality_compa=True, schooling_compa=False,
+                   marital_status_compa=False, ethnic_group_compa=False,
+                   migrant_status_compa=False):
+    
+    partes = nombre.split()
+    cand = {
+        "first": partes[0] if len(partes) >= 1 else "",
+        "second": partes[1] if len(partes) >= 2 else "",
+        "name": partes[2] if len(partes) >= 3 else "",
+        "full": " ".join(partes)
+    }
+    
+    score = (
+        0.15 * (sim_trigram(cand["first"], referencia["first"]) + sim_lev(cand["first"], referencia["first"])) / 2
+        + 0.15 * (sim_trigram(cand["second"], referencia["second"]) + sim_lev(cand["second"], referencia["second"])) / 2
+        + 0.15 * (sim_trigram(cand["name"], referencia["name"]) + sim_lev(cand["name"], referencia["name"])) / 2
+        + 0.30 * (sim_trigram(cand["full"], referencia["full"]) + sim_lev(cand["full"], referencia["full"])) / 2
+        + (0.15 if birth_compa == 0 else (0.05 if birth_compa <= 1 else 0))
+        + 0.02 * int(gender_compa)
+        + 0.02 * int(nationality_compa)
+        + 0.01 * int(schooling_compa)
+        + 0.01 * int(marital_status_compa)
+        + 0.02 * int(ethnic_group_compa)
+        + 0.02 * int(migrant_status_compa)
+    )
+    return round(score, 3)
+
+# -------------------------------------------------------------
+# Lista de candidatos con comentarios extra
+candidatos = [
+    {"nombre": "joana perez mendez", 
+     "birth_compa": 0, "gender_compa": True, "nationality_compa": True, 
+     "schooling_compa": True, "marital_status_compa": True, 
+     "ethnic_group_compa": True, "migrant_status_compa": True,
+     "comentario": "Caso: igual" },
+
+    {"nombre": "joana perez mendez", 
+     "birth_compa": 7, "gender_compa": False, "nationality_compa": False, 
+     "schooling_compa": False, "marital_status_compa": False, 
+     "ethnic_group_compa": False, "migrant_status_compa": False,
+     "comentario": "Caso: nombre igual todo lo demás diferente" },
+    
+    {"nombre": "juana perez mendez", 
+     "birth_compa": 0, "gender_compa": True, "nationality_compa": True, 
+     "schooling_compa": True, "marital_status_compa": True, 
+     "ethnic_group_compa": True, "migrant_status_compa": True,
+      "comentario": "Caso: typo en nombre" },
+
+    {"nombre": "joana", 
+     "birth_compa": 0, "gender_compa": True, "nationality_compa": True, 
+     "schooling_compa": True, "marital_status_compa": True, 
+     "ethnic_group_compa": True, "migrant_status_compa": True,
+     "comentario": "Caso: solo primer nombre"},
+    
+    {"nombre": "juana perez", 
+     "birth_compa": 0, "gender_compa": True, "nationality_compa": True, 
+     "schooling_compa": True, "marital_status_compa": True, 
+     "ethnic_group_compa": True, "migrant_status_compa": True,
+     "comentario": "Caso nombre + primer apellido"},
+    
+    {"nombre": "juana gomez perez", 
+     "birth_compa": 2, "gender_compa": True, "nationality_compa": False, 
+     "schooling_compa": True, "marital_status_compa": True, 
+     "ethnic_group_compa": False, "migrant_status_compa": True,
+     "comentario": "Caso nombre + dos apellidos"},
+    
+    {"nombre": "juana gomez", 
+     "birth_compa": 1, "gender_compa": False, "nationality_compa": True, 
+     "schooling_compa": False, "marital_status_compa": True, 
+     "ethnic_group_compa": True, "migrant_status_compa": False,
+     "comentario": "Caso nombre + apellido diferente"}
+]
+
+# Evaluar todos y mostrar en tabla
+resultados = []
+for c in candidatos:
+    s = calcular_score(**{k: v for k, v in c.items() if k != "comentario"})
+    resultados.append((c["nombre"], s, c["comentario"]))
+
+df = pd.DataFrame(resultados, columns=["Comparación variaciones", "Score", "Comentario"])
+
+df
+```
+
+---
+
+## Filtro de scores
+### Umbral 
+
+- Tomamos solo los scores que tienen un valor superior a 0.7
+
+<div style="transform: scale(0.8); transform-origin: top center;">
+
+```{python}
+#| echo: false
+# 1. Simulamos la tabla original con id_left, id_right y score
+data = [
+    ("A","B",0.95),
+    ("A","C",0.82),
+    ("B","C",0.90),
+    ("B","D",0.83),
+    ("G","I",0.89),
+    ("G","O",0.98),
+    ("G","L",0.80),
+    ("O","L",0.80),
+    ("M","H",1),
+    ("N","H",0.82),
+    ("T","V",0.9),
+
+]
+df = pd.DataFrame(data, columns=["id_left", "id_right", "score"])
+df
+```
+
+</div>
+
+---
+
+
+## Filtro de scores
+
+:::: {.columns}
+::: {.column style="width:40%; font-size: 0.8em;"}
+
+### Grafo no dirigido 
+
+- Necesitamos que las conexiones no tengan dirección
+- Si existe `(A → B)` también incluimos  `(B → A)`
+
+:::
+::: {.column style="width:45%; font-size: 0.6em;"}
+
+```{python}
+#| echo: false
+# 2. Duplicamos aristas para hacerlo no dirigido (edges en SQL con union all)
+edges = pd.concat([
+    df.rename(columns={"id_left": "n1", "id_right": "n2"}),
+    df.rename(columns={"id_left": "n2", "id_right": "n1"})
+], ignore_index=True)
+
+edges
 ```
 
 
 
---
+:::
+::::
+
+---
+
+## Filtro de scores
+
+:::: {.columns}
+::: {.column style="width:40%; font-size: 0.9em;"}
+
+### Conexiones con rankeo (rk)
+
+- Hacemos un rankeo de scores, de acuerdo a las correspondencias entre nodos
+- Ordenamos las conexiones de cada nodo (`n1`)
+- Según la fuerza del vínculo (`scores`)
+
+:::
+::: {.column style="width:60%; font-size: 0.6em;"}
+
+```{python}
+#| echo: false
+# 3. Replicamos row_number() over (partition by n1 order by score desc)
+edges["rk"] = edges.groupby("n1")["score"].rank(method="first", ascending=False).astype(int)
+
+ranked = edges.sort_values(["n1", "rk"])
+ranked
+
+```
+
+
+:::
+::::
+
+
+## Filtro de scores
+
+:::: {.columns}
+::: {.column style="width:40%; font-size: 0.9em;"}
+
+### Top-k scores por conexión
+- Filtramos y solo tomamos el top-k de scores
+- ¿Cuántas conexiones máximas tiene sentido tener en tu rankeo?
+- `k = 2`
+
+:::
+::: {.column style="width:60%; font-size: 0.6em;"}
+
+
+```{python}
+#| echo: false
+# 4. Filtramos top-k
+k = 2
+topk = ranked[ranked["rk"] <= k]
+topk
+```
+
+:::
+::::
+
+
+
+## Filtro de scores
+
+:::: {.columns}
+::: {.column style="width:40%; font-size: 0.9em;"}
+
+### Aristas mutuas
+
+- Nos quedamos con las aristas donde el top k se encuentra en ambos sentidos (mutuas)
+- Resultado:
+	- Grafo no dirigido filtrado
+
+:::
+::: {.column style="width:60%; font-size: 0.6em;"}
+
+
+
+```{python}
+#| echo: false
+# 5. Nos quedamos con las aristas mutuas
+# Generamos un conjunto de pares (n1, n2)
+pairs = set(map(tuple, topk[["n1","n2"]].values))
+
+# Filtramos solo los que existen en ambos sentidos
+mutual_edges = [
+    (a,b,score) for a,b,score in topk[["n1","n2","score"]].values
+    if (b,a) in pairs
+]
+
+mutual_df = pd.DataFrame(mutual_edges, columns=["n1","n2","score"])
+mutual_df
+```
+
+:::
+::::
+
+
+---
+
+## Macheo 
+
+### Algoritmo de busqueda y agrupamiento en grafos
+
+:::: {.columns}
+::: {.column style="width:55%; font-size: 0.7em;"}
+
+
+- Usamos un algoritmo que encuentre todos los componentes conectados
+- **BFS-Breadth-First Search** 
+	- Recorre el grafo nivel por nivel, explorando primero todos los vecinos de un nodo antes de pasar al siguiente nivel.
+- **DFS-Depth-First Search** 
+	- Explora el grafo tan profundo como sea posible antes de retroceder.
+- **DSU-Disjoint Set Union** 
+	- Obtiene el representante del conjunto al que pertenece cada nodo y luego obtiene la unión con otros nodos.
+
+:::
+::: {.column style="width:40%; font-size: 0.6em;"}
+
+#### Output de implementación en Python del BSF
+
+```{python}
+#| echo: false
+# Función de dfs
+matches_df = grafo_bfs(mutual_df, verbose=True)
+```
+
+:::
+::::
+
+
+
+
+## Macheo 
+
+:::: {.columns}
+::: {.column style="width:50%; font-size: 1em;"}
+
+### Grafo sin filtrar
+
+```{python}
+#| echo: false
+G = nx.Graph()
+G.add_edges_from(edges[['n1', 'n2']].values)
+pos = nx.spring_layout(G, seed=56, k=0.8)  
+
+plt.figure(figsize=(4, 4))  # aumenta si quieres más espacio visual
+nx.draw(
+    G, 
+    pos,
+    with_labels=True,
+    node_color='#bcf1e4',
+    edge_color='gray',
+    node_size=1200,
+    font_size=9,
+    width=1.2,
+)
+
+plt.axis('off')  # quita ejes para una vista más limpia
+plt.tight_layout()
+plt.show()
+
+```
+
+
+
+:::
+::: {.column style="width:50%; font-size: 1em;"}
+
+
+### Grafo final
+
+```{python}
+#| echo: false
+
+G = nx.Graph()
+G.add_edges_from(mutual_df[['n1', 'n2']].values)
+pos = nx.spring_layout(G, seed=1, k=0.8)  
+
+plt.figure(figsize=(4, 4))  # aumenta si quieres más espacio visual
+nx.draw(
+    G, 
+    pos,
+    with_labels=True,
+    node_color='#bcf1e4',
+    edge_color='gray',
+    node_size=1200,
+    font_size=9,
+    width=1.2,
+)
+
+plt.axis('off')  # quita ejes para una vista más limpia
+plt.tight_layout()
+plt.show()
+
+```
+
+
+:::
+::::
+
+
+---
+
+## Resultados
+
+- Tienes todos los ids que corresponden a una misma entidad
+
+<div style="transform: scale(0.8); transform-origin: top center;">
+```{python}
+#| echo: false
+matches_df
+```
+
+</div>
+
+
+--- 
+
+## Validación
+
+- Estrategias de evaluación
+
+
+---
+
+
+
+## Referencias
+
+- Repo
+- 
+
+
+---
 
 
 

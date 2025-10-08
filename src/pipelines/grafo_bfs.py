@@ -6,7 +6,7 @@ def print_bonito_dic(diccionario, cuantos_ver):
     for clave, valor in islice(diccionario.items(), cuantos_ver):
         print(clave, valor)
 
-def grafo_dfs(df_grafo, cuantos_ver=25, verbose=False, undirected=True):
+def grafo_bfs(df_grafo, cuantos_ver=25, verbose=False, undirected=True):
     # --- Construir grafo como lista de adyacencia ---
     adj = defaultdict(set)
     for n1, n2 in df_grafo[['n1', 'n2']].itertuples(index=False):
@@ -57,7 +57,7 @@ def grafo_dfs(df_grafo, cuantos_ver=25, verbose=False, undirected=True):
     for match_id, comp in enumerate(components_sorted, 1):
         for node in comp:
             rows.append((match_id, node))
-    matches_df = pd.DataFrame(rows, columns=['match', 'id_involved'])
+    matches_df = pd.DataFrame(rows, columns=['match', 'id'])
 
     # --- Estadísticas rápidas ---
     conteos = matches_df.match.value_counts()

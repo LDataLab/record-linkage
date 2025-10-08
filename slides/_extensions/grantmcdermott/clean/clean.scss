@@ -282,7 +282,7 @@ $selection-bg: #26351c !default;
   background-color: #bcf1e4; /* tono melocotón pastel */
   font-weight: 500;
   letter-spacing: 0.04em;
-  text-align: center;
+  text-align: left;
   border-bottom: 1px solid #bcf1e4;
   padding: 0.5em;
 }
@@ -294,7 +294,6 @@ $selection-bg: #26351c !default;
   margin-top: 0.4em;
   font-style: italic;
 }
-
 
 // Special catch for etable environment to ensure these table images
 // don't overflow the slide.
