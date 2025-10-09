@@ -1,6 +1,6 @@
 ---
 title: Record Linkage
-subtitle: "Brown Bag Lunch Meeting (sin lunch)"
+subtitle: "Brown bag meeting"
 format: clean-revealjs
 html-math-method:
   method: mathjax
@@ -37,37 +37,43 @@ from src.pipelines.grafo_bfs import grafo_bfs
 
 ## ¿Qué nos ayuda a resolver Record Linkage?
 
-- Combinar diferentes fuentes de información sobre un individuo, clientes, empresas.
-- Determinar si dos entidades de dos diferentes fuentes de información son las mismas. 
-- ¿El individuo que aparece repetido dos o más veces es la misma entidad?
-- Entender el contexto de los datos
+- Integrar diferentes fuentes de información -registros- sobre un individuo, clientes, empresas (entidades).
+- Determinar si dos o más registros se refieren a la misma entidad, incluso cuando los datos no coinciden exactamente. 
+- Detectar duplicados: ¿los ids corresponden a distintas entidades o pueden ser las mismas?
+- Para realizar RecL debes de entender el contexto de los datos.
 
 ::: {.callout-warning}
-- El tener datos individuales es algo que deben de ser responsables éticamente y de las implementaciones
-de seguridad
-- Tener aggrements o cosas legales que los respalden y tener los suficientes controles de seguridad
+- El manejo de datos personales implica una responsabilidad ética y legal.
+- Se deben establecer acuerdos de uso y confidencialidad, además de implementar controles de seguridad robustos.
+- Las prácticas con RecL deben garantizar privacidad, trazabilidad y transparencia en su implementación.
 :::
 
 
 
 # Implementación {background-color="#fdede8"} 
 
-## Pasos 
+## Pipeline 
 
 ![](imgs/esquema.png){width="600px"}
 
 ## Bloqueo
+
+- Reto computacional comparar cada registro contra todos los otros registros para ver si coinciden.
+	- $n^2$
+- Nos saltamos comparaciones entre pares de registros que es probable que no estén linkeados. 
+
 ### Tipos
 
 - **Nombre**: Toma en cuenta las primeras dos letras del nombre.
 - **Apellido**: Toma en cuenta la primera letra del nombre y la primera del apellido. 
-- Tomar en cuenta solo la primera letra de la palabra
+- Comparar los registros que comienzan con la misma letra.
 
 ---
 
+
 ## Similitud
 
-- ¿Qué queremos comparar?
+- Medir qué tan parecidos son los registros dentro de cada bloque.
 - ¿Qué otra información tenemos para comparar?
 	- Edad, género, etnicidad
 	- Saber la distribución de las otras características a comparar
@@ -81,51 +87,23 @@ de seguridad
 - Es el número mínimo de operaciones necesarias para transformar `cadena1` en `cadena2`.
 - Como regresa un entero se normaliza para que quede entre 0 y 1.
 
-$$similitud = 1- \frac{leveshtein(cadena1,cadena2)}{máximo\ largo\ de\ las\ dos\ cadenas}$$
 
----
-
-## Similitud
 ### Trigramas
 
 - Calcula la intersección de trigramas entre las dos cadenas y se divide entre la unión de trigramas
 - Ejemplo:
  
 ```{python}
-#| echo: true
 %%sql
-select show_trgm('GARC800101HDFLNS09') as trigramas;
+select show_trgm(' garcia') as trigramas;
 ```
 
----
-
-## Similitud
-### Ejemplos de métricas con CURP
-
-
-- `GARC800101HDFLNS09`
-
-```{python}
-%%sql
-select
-	curp_variacion as variaciones,
-	round(similarity('GARC800101HDFLNS09', curp_variacion)::numeric,3) trigramas, 
-	round(levenshtein_normalizada('GARC800101HDFLNS09', curp_variacion)::numeric,3) levenstein
-from (values
-	('GARC800101HDFLNS09'),
-	('GARC800101HDFLNS08'),
-	('GARC900101HDFLNS09'),
-	('GARC800101HDFLND20'),
-	('GARC800101HDFLUD20'),
-	('TUTO800101HDFLUD20')
-	) as t(curp_variacion);
-```
 
 ---
 
 
 ## Similitud
-### Ejemplo: Nombre 
+### Ejemplo 
 
 - `ana sofia garcia perez`
 
@@ -140,7 +118,7 @@ from (values
     ('ana sofia garcia peres'),
     ('ana sofia garsia peres'),
     ('ana karla garcia perez'),
-    ('laura sofia garcia perez'),
+    ('laura garcia perez'),
     ('ana fernanda ramirez lopez')
 ) as t(nombre_variacion);
 ```
@@ -347,7 +325,7 @@ df
 ## Filtro de scores
 ### Umbral 
 
-- Tomamos solo los scores que tienen un valor superior a 0.7
+- Tomamos solo los scores que tienen un valor superior a 0.7, (quitamos conexiones débiles).
 
 <div style="transform: scale(0.8); transform-origin: top center;">
 
@@ -384,8 +362,9 @@ df
 
 ### Grafo no dirigido 
 
-- Necesitamos que las conexiones no tengan dirección
-- Si existe `(A → B)` también incluimos  `(B → A)`
+- Cada nodo representa un registro, y cada arista conecta dos registros que superaron el umbral de similitud.
+- Como el vínculo entre dos registros no tiene dirección, necesitamos construir un grafo no dirigido.
+	- Si A está vinculado con B, también B lo está con A
 
 :::
 ::: {.column style="width:45%; font-size: 0.6em;"}
@@ -415,9 +394,10 @@ edges
 
 ### Conexiones con rankeo (rk)
 
-- Hacemos un rankeo de scores, de acuerdo a las correspondencias entre nodos
-- Ordenamos las conexiones de cada nodo (`n1`)
-- Según la fuerza del vínculo (`scores`)
+- Priorizamos las conexiones más fuertes.
+- Hacemos un rankeo de scores, de acuerdo a las correspondencias entre nodos.
+- Ordenamos las conexiones de cada nodo (`n1`).
+- Según la fuerza del vínculo (`scores`).
 
 :::
 ::: {.column style="width:60%; font-size: 0.6em;"}
@@ -443,6 +423,7 @@ ranked
 ::: {.column style="width:40%; font-size: 0.9em;"}
 
 ### Top-k scores por conexión
+
 - Filtramos y solo tomamos el top-k de scores
 - ¿Cuántas conexiones máximas tiene sentido tener en tu rankeo?
 - `k = 2`
@@ -623,17 +604,21 @@ matches_df
 
 ## Validación
 
-- Estrategias de evaluación
+- ¿Hasta qué punto los emparejamientos representan a la misma entidad, y no falsos positivos?
+- Las coincidencias detectadas sean efectivamente correctas
+- ¿Cuáles son las consecuencias de una equivocación? ¿para qué se va a utilizar el RecLink?
+- Selección aleatoria de registros y revisar manualmente. 
+
+---
+
+# ¡Gracias! {background-color="#fdede8"} 
 
 
 ---
 
-
-
 ## Referencias
 
-- Repo
-- 
+- Tokle, J., & Bender, S. (2021). Record Linkage. In I. Foster, R. Ghani, R. Jarmin, F. Kreuter, & J. Lane (Eds.), Big Data and Social Science: Data Science Methods and Tools for Research and Practice (2nd ed., pp. 63–90). CRC Press.
 
 
 ---
