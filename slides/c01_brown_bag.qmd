@@ -609,7 +609,6 @@ matches_df
 - ¿Cuáles son las consecuencias de una equivocación? ¿para qué se va a utilizar el RecLink?
 - Selección aleatoria de registros y revisar manualmente. 
 
----
 
 # ¡Gracias! {background-color="#fdede8"} 
 
